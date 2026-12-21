@@ -48,6 +48,36 @@ def _ensure_compat_msgpack():
         )
 
 
+def _read_array32_header(fp: BinaryIO) -> int | None:
+    """Validate the array32 header and rewind the stream for index building.
+
+    :param fp: Seekable MessagePack stream.
+    :returns: Record count, or ``None`` for an empty stream.
+    :raises ValueError: If the header cannot be updated safely.
+    """
+    if not is_seekable(fp):
+        raise ValueError("writing a msgpack array requires a seekable stream")
+    fp.seek(0)
+    if get_content_size(fp) == 0:
+        return None
+
+    header = b""
+    try:
+        while len(header) < MSGPACK_ARRAY32_HEADER_SIZE:
+            chunk = fp.read(MSGPACK_ARRAY32_HEADER_SIZE - len(header))
+            if not chunk:
+                break
+            header += chunk
+    finally:
+        fp.seek(0)
+    if len(header) != MSGPACK_ARRAY32_HEADER_SIZE or header[:1] != MSGPACK_ARRAY32_FLAG:
+        raise ValueError(
+            "invalid msgpack array header: %r, expected array32"
+            % getattr(fp, "name", fp)
+        )
+    return struct.unpack(MSGPACK_ARRAY32_LENGTH_FORMAT, header[1:])[0]
+
+
 class IndexedMsgpackReader(BaseIndexedReader[T]):  # pytype: disable=not-indexable
     """Random reading for msgpack files
 
@@ -209,10 +239,12 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             when ``False``, will not close the stream
         :param buffer_size: Number of records to buffer before writing them to the
             data and index streams; ``0`` disables buffering, default is ``0``
-        :raises ValueError: If ``buffer_size`` is less than ``0``
+        :raises ValueError: If the buffer size is invalid or an existing stream
+            does not start with an array32 header
         """
+        # Closable.__del__ must not commit a partially initialized writer.
+        self.__closed__ = True
         if not isinstance(buffer_size, int) or buffer_size < 0:
-            setattr(self, "__closed__", True)
             raise ValueError("buffer_size must not be less than 0")
 
         _ensure_compat_msgpack()
@@ -225,7 +257,13 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
         self._packer = compat_msgpack.Packer()
         self._buffer_size = buffer_size
         self._buffer: list[bytes] = []
-        self._count = self._read_array_header()
+        count = _read_array32_header(fp_msgpack)
+        if count is None:
+            self._write_array_header(0)
+            count = 0
+        else:
+            fp_msgpack.seek(0, os.SEEK_END)
+        self._count = count
 
         mode = "wb"
         if append_mode is True:
@@ -241,6 +279,8 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
         )
         if fp_index.tell() == 0:
             self._offsets.write_header(intrusive=True)
+
+        self.__closed__ = False
 
     @property
     def _count(self) -> int:
@@ -262,31 +302,6 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             MSGPACK_ARRAY32_LENGTH_FORMAT, count
         )
         self._file_object.write(header_bytes)
-
-    def _read_array_header(self) -> int:
-        if (
-            not is_seekable(self._file_object)
-            or get_content_size(self._file_object) == 0
-        ):
-            self._write_array_header(0)
-            return 0
-
-        try:
-            first_byte = self._file_object.read(MSGPACK_ARRAY32_FLAG_SIZE)
-            assert first_byte == MSGPACK_ARRAY32_FLAG, repr(first_byte)
-            size = struct.unpack(
-                MSGPACK_ARRAY32_LENGTH_FORMAT,
-                self._file_object.read(MSGPACK_ARRAY32_LENGTH_SIZE),
-            )[0]
-            self._file_object.seek(0, os.SEEK_END)
-            return size
-        except Exception as error:
-            # Assuming the msgpack file contains msgpack arrays,
-            # raise this exception when reading non-array header
-            raise ValueError(
-                "invalid msgpack array header: %r, because of %s"
-                % (self.name, full_error_message(error))
-            )
 
     def append(self, value: T) -> None:
         """Add a record.
@@ -359,17 +374,19 @@ class IndexedMsgpackHandler(IndexedMsgpackReader, Appendable[T]):
         *,
         append_mode: bool = False,
         close_fileobj_when_close: bool = False,
-    ):
+    ) -> None:
         """
         :param fp_msgpack: msgpack data stream, if the data in the stream is
             not msgpack array, and no index stream is specified, building index
             from msgpack stream will fail, if it's an s3 address, can use
             megfile.s3_cached_open to open
-        :param fp_index: Corresponding index data stream, default is None
+        :param fp_index_path: Corresponding index file path, default is None
+        :param append_mode: Whether to append to an existing stream
         :param close_fileobj_when_close: When ``True``, close the stream on exit,
             default is ``False``
         """
         _ensure_compat_msgpack()
+        count = _read_array32_header(fp_msgpack)
 
         super().__init__(
             fp_msgpack,
@@ -378,6 +395,11 @@ class IndexedMsgpackHandler(IndexedMsgpackReader, Appendable[T]):
             index_file_mode="rb+",
         )
         self._append_mode = append_mode
+        if (count or 0) != self._count:
+            raise ValueError(
+                "msgpack length mismatch: %r, header: %d, index: %d"
+                % (self.name, count or 0, self._count)
+            )
 
         if self._last_offset is None and len(self._offsets) > 0:
             # offsets read from index
@@ -400,12 +422,6 @@ class IndexedMsgpackHandler(IndexedMsgpackReader, Appendable[T]):
             raise ValueError(
                 "offset mismatch: %r, expected: %d, got: %d"
                 % (self.name, self._last_offset, self._file_object.tell())
-            )
-        if self._count != len(self._offsets):
-            # Ensure msgpack header and index have consistent length
-            raise ValueError(
-                "msgpack length mismatch: %r, header: %d, index: %d"
-                % (self.name, self._count, len(self._offsets))
             )
         self._packer = compat_msgpack.Packer(use_bin_type=True, strict_types=False)
 
@@ -477,7 +493,8 @@ def indexed_msgpack_open(
     :param buffer_size: Number of records buffered by a writer before writing to the
         data and index files; ``0`` disables buffering, default is ``0``; ignored in
         read and read-write modes
-    :raises ValueError: Invalid mode
+    :raises ValueError: Invalid mode, buffer size, or appending to a nonempty
+        file without an array32 header
     :returns: Returns ``megstore.IndexedMsgpackReader`` when mode is ``r``,
         returns ``megstore.IndexedMsgpackWriter`` when mode is ``w``
     """
@@ -509,18 +526,17 @@ def indexed_msgpack_open(
             fp_msgpack_file, index_path, close_fileobj_when_close=True
         )
 
-    append_mode = mode in ("a", "a+")
-    if mode in ("w", "a"):
-        return IndexedMsgpackWriter(
-            fp_msgpack_file,
-            index_path,
-            append_mode=append_mode,
-            close_fileobj_when_close=True,
-            buffer_size=buffer_size,
-        )
-    return IndexedMsgpackHandler(
-        fp_msgpack_file,
-        index_path,
-        append_mode=append_mode,
-        close_fileobj_when_close=True,
-    )
+    options = {"append_mode": mode in ("a", "a+"), "close_fileobj_when_close": True}
+    try:
+        if mode in ("w", "a"):
+            return IndexedMsgpackWriter(
+                fp_msgpack_file, index_path, buffer_size=buffer_size, **options
+            )
+        return IndexedMsgpackHandler(fp_msgpack_file, index_path, **options)
+    except Exception:
+        # Closing a writable megfile stream can upload its cached contents.
+        try:
+            getattr(fp_msgpack_file, "abort", fp_msgpack_file.close)()
+        except Exception:
+            logger.warning("Failed to discard stream for %r", path, exc_info=True)
+        raise

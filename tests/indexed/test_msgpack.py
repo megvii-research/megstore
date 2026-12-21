@@ -1,6 +1,8 @@
+import gc
 import random
 import struct
 from io import BytesIO
+from pathlib import Path
 from typing import List
 
 import boto3
@@ -317,6 +319,80 @@ def test_indexed_msgpack_writer_without_context_manager(fs):
         content = index_stream.read()
         assert content[INDEX_FILE_HEADER_SIZE:] == b"\x05\x00\x00\x00\x00\x00\x00\x00"
         assert content[:INDEX_FILE_HEADER_SIZE] == generate_index_header(6)
+
+
+@pytest.mark.parametrize("mode", ["a", "a+"])
+@pytest.mark.parametrize(
+    "data", [msgpack.packb([1, 2]), msgpack.packb(list(range(16))), b"\xdd\x00"]
+)
+def test_msgpack_append_preserves_invalid_header(
+    tmp_path: Path, mode: str, data: bytes
+) -> None:
+    """Reject unsafe headers without modifying either file.
+
+    :param tmp_path: Temporary directory for the files.
+    :param mode: Append mode.
+    :param data: Short or incomplete MessagePack array header.
+    """
+    path = tmp_path / "data.msg"
+    path.write_bytes(data)
+    with pytest.raises(ValueError, match="invalid msgpack array header"):
+        indexed_msgpack_open(str(path), mode)
+    gc.collect()  # Exercise the failed writer's finalizer.
+    assert path.read_bytes() == data
+    assert not (tmp_path / "data.msg.idx").exists()
+
+
+def test_msgpack_append_to_empty_array(tmp_path: Path) -> None:
+    """Keep a single array header when reopening an indexed empty array.
+
+    :param tmp_path: Temporary directory for the data and index files.
+    """
+    path = tmp_path / "data.msg"
+    with indexed_msgpack_open(str(path), "w"):
+        pass
+    with indexed_msgpack_open(str(path), "a+") as handler:
+        handler.append(1)
+    assert msgpack.unpackb(path.read_bytes()) == [1]
+
+
+def test_msgpack_append_rebuilds_missing_index(tmp_path: Path) -> None:
+    """Rebuild the index before appending to an existing array in read-write mode.
+
+    :param tmp_path: Temporary directory for the data and index files.
+    """
+    path = tmp_path / "data.msg"
+    path.write_bytes(b"\xdd\x00\x00\x00\x02\x01\x02")
+    with indexed_msgpack_open(str(path), "a+") as handler:
+        assert list(handler) == [1, 2]
+        handler.append(3)
+    assert msgpack.unpackb(path.read_bytes()) == [1, 2, 3]
+    with indexed_msgpack_open(str(path), "r") as reader:
+        assert list(reader) == [1, 2, 3]
+
+
+def test_msgpack_writer_short_header_reads(tmp_path: Path) -> None:
+    """Append at EOF even when reading the array header takes multiple calls.
+
+    :param tmp_path: Temporary directory for the index file.
+    """
+
+    class ShortReadStream(BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            """Return at most two bytes for a bounded read.
+
+            :param size: Requested byte count.
+            :returns: Bytes read from the stream.
+            """
+            return super().read(min(size, 2))
+
+    stream = ShortReadStream()
+    index_path = str(tmp_path / "data.idx")
+    with IndexedMsgpackWriter(stream, index_path) as writer:
+        writer.append(1)
+    with IndexedMsgpackWriter(stream, index_path, append_mode=True) as writer:
+        writer.append(2)
+    assert msgpack.unpackb(stream.getvalue()) == [1, 2]
 
 
 def test_indexed_msgpack_writer_append_mode(fs):
@@ -850,16 +926,20 @@ def test_indexed_msgpack_open_fix_index_2(fs):
         )
 
 
-def test_indexed_msgpack_open(fs):
+@pytest.mark.usefixtures("fs")
+def test_indexed_msgpack_open() -> None:
+    """Open each mode after the previous writer has finalized its files."""
     handler = indexed_msgpack_open("src.msg", mode="w")
     assert type(handler) is IndexedMsgpackWriter
     assert handler.name == "src.msg"
     assert handler.mode == "w"
+    handler.close()
 
     handler = indexed_msgpack_open("src.msg", mode="a")
     assert type(handler) is IndexedMsgpackWriter
     assert handler.name == "src.msg"
     assert handler.mode == "a"
+    handler.close()
 
     handler = indexed_msgpack_open("src.msg", mode="r")
     assert type(handler) is IndexedMsgpackReader
