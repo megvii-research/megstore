@@ -234,7 +234,8 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             if it's an s3 address,
             can use ``megstore.utils.smart_limited_seekable_open`` to open
         :param fp_index_path: msgpack index stream path
-        :param append_mode: Whether to append to an existing stream
+        :param append_mode: Whether to append to an existing stream, rebuilding
+            a missing or stale index before appending
         :param close_fileobj_when_close: When ``True``, will close the stream on exit;
             when ``False``, will not close the stream
         :param buffer_size: Number of records to buffer before writing them to the
@@ -258,6 +259,15 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
         self._buffer_size = buffer_size
         self._buffer: list[bytes] = []
         count = _read_array32_header(fp_msgpack)
+        mode = "wb"
+        if append_mode and count:
+            if not IndexHandlerReader.check_index_file_header(
+                fp_index_path, INDEX_FILE_FORMAT, fp_msgpack
+            ):
+                with smart_limited_seekable_open(fp_index_path, mode="wb") as fp_index:
+                    IndexedMsgpackReader.build_index(fp_msgpack, fp_index)
+            mode = "ab"
+
         if count is None:
             self._write_array_header(0)
             count = 0
@@ -265,9 +275,6 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             fp_msgpack.seek(0, os.SEEK_END)
         self._count = count
 
-        mode = "wb"
-        if append_mode is True:
-            mode = "ab"
         fp_index = smart_limited_seekable_open(fp_index_path, mode=mode)
         self._fp_index_path = fp_index_path
         self._offsets = IndexHandlerWriter(
@@ -451,8 +458,8 @@ class IndexedMsgpackHandler(IndexedMsgpackReader, Appendable[T]):
         self._last_offset = self._file_object.tell()
         self._count += 1
 
-    def commit(self):
-        """Write already added values to msgpack stream"""
+    def commit(self) -> None:
+        """Flush the array and update the data size in its index header."""
         self._file_object.seek(0)
         self._write_array_header(self._count)
 
@@ -460,7 +467,7 @@ class IndexedMsgpackHandler(IndexedMsgpackReader, Appendable[T]):
         self._file_object.seek(0, os.SEEK_END)
         self._file_object.flush()
         if isinstance(self._offsets, IndexHandlerReader):
-            self._offsets.close()
+            self._offsets.write_header(size=self._last_offset)
 
     def _close(self):
         """Ensure data is written to stream and attempt to close stream"""

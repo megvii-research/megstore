@@ -11,6 +11,7 @@ import pytest
 from megfile.smart import smart_open
 from moto import mock_aws as mock_s3
 from pyfakefs.fake_filesystem_unittest import Patcher
+from pytest_mock import MockerFixture
 
 from megstore.indexed.base import (
     INDEX_FILE_FORMAT,
@@ -68,7 +69,11 @@ def unpack_indexes(data: bytes) -> List[int]:
 
 
 @mock_s3
-def test_indexed_msgpack_s3_write(mocker):
+def test_indexed_msgpack_s3_write(mocker: MockerFixture) -> None:
+    """Publish both data and index changes when closing an S3 stream.
+
+    :param mocker: Fixture for routing megfile requests to the mock S3 client.
+    """
     client = boto3.client("s3")
     client.create_bucket(Bucket="bucket")
     mocker.patch("megfile.s3_path.get_s3_client", return_value=client)
@@ -87,6 +92,12 @@ def test_indexed_msgpack_s3_write(mocker):
         client.get_object(Bucket="bucket", Key="key.msg")["Body"].read()
         == b"\xdd\x00\x00\x00\x01\x02"
     )
+
+    with indexed_msgpack_open("s3://bucket/key.msg", "a+") as handler:
+        handler.append(3)
+    index = client.get_object(Bucket="bucket", Key="key.msg.idx")["Body"].read()
+    assert index[:INDEX_FILE_HEADER_SIZE] == generate_index_header(7)
+    assert unpack_indexes(index[INDEX_FILE_HEADER_SIZE:]) == [5, 6]
 
 
 def test_indexed_msgpack_writer(fs):
@@ -356,17 +367,30 @@ def test_msgpack_append_to_empty_array(tmp_path: Path) -> None:
     assert msgpack.unpackb(path.read_bytes()) == [1]
 
 
-def test_msgpack_append_rebuilds_missing_index(tmp_path: Path) -> None:
-    """Rebuild the index before appending to an existing array in read-write mode.
+@pytest.mark.parametrize("mode", ["a", "a+"])
+@pytest.mark.parametrize("stale", [False, True])
+def test_msgpack_append_rebuilds_index(tmp_path: Path, mode: str, stale: bool) -> None:
+    """Rebuild a missing or stale index and keep it valid after appending.
 
     :param tmp_path: Temporary directory for the data and index files.
+    :param mode: Append mode.
+    :param stale: Whether to start with an index for only the first record.
     """
     path = tmp_path / "data.msg"
     path.write_bytes(b"\xdd\x00\x00\x00\x02\x01\x02")
-    with indexed_msgpack_open(str(path), "a+") as handler:
-        assert list(handler) == [1, 2]
+    index_path = tmp_path / "data.msg.idx"
+    if stale:
+        index_path.write_bytes(
+            generate_index_header(6) + struct.pack(INDEX_FILE_FORMAT, 5)
+        )
+    with indexed_msgpack_open(str(path), mode) as handler:
+        if mode == "a+":
+            assert list(handler) == [1, 2]
         handler.append(3)
     assert msgpack.unpackb(path.read_bytes()) == [1, 2, 3]
+    index = index_path.read_bytes()
+    assert index[:INDEX_FILE_HEADER_SIZE] == generate_index_header(path.stat().st_size)
+    assert unpack_indexes(index[INDEX_FILE_HEADER_SIZE:]) == [5, 6, 7]
     with indexed_msgpack_open(str(path), "r") as reader:
         assert list(reader) == [1, 2, 3]
 

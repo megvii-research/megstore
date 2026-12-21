@@ -116,6 +116,7 @@ class BaseIndexedReader(BaseReader[T], ABC):
                 fp_index,
                 typecode=INDEX_FILE_FORMAT,
                 header=INDEX_FILE_HEADER_FORMAT,
+                close_fileobj_when_close=True,
             )
             self._last_offset = None
         except (OSError, S3PermissionError):
