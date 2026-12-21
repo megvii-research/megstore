@@ -12,8 +12,8 @@ jobs:
     name: Unit Test (py${{ matrix.python-version}}, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu-22.04]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        os: [ubuntu-24.04]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - name: Checkout Github Repository
@@ -28,10 +28,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pdm
-          pdm venv create
+          pdm venv create "$(command -v python)"
 
       - name: Install dependencies
-        run: pdm sync -G dev --venv
+        run: pdm sync -G test,msgpack --venv
 
       - name: Run unit-test
         run: make test
@@ -50,8 +50,8 @@ jobs:
     name: Style Check (py${{matrix.python-version}}, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu-22.04]
-        python-version: ["3.10"]
+        os: [ubuntu-24.04]
+        python-version: ["3.14"]
 
     steps:
       - name: Checkout Github Repository
@@ -66,10 +66,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pdm
-          pdm venv create
+          pdm venv create "$(command -v python)"
 
       - name: Install dependencies
-        run: pdm sync -G dev --venv
+        run: pdm sync -G lint --venv
 
       - name: Run style-check
         run: make style_check
@@ -79,8 +79,9 @@ jobs:
     name: Static Check (pytype, py${{matrix.python-version}}, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu-22.04]
-        python-version: ["3.10"]
+        os: [ubuntu-24.04]
+        # pytype only supports bytecode through Python 3.12.
+        python-version: ["3.12"]
 
     steps:
       - name: Checkout Github Repository
@@ -95,10 +96,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pdm
-          pdm venv create
+          pdm venv create "$(command -v python)"
 
       - name: Install dependencies
-        run: pdm sync -G dev --venv
+        run: pdm sync -G typecheck,msgpack --venv
 
       - name: Run static-check
         run: make static_check
@@ -108,8 +109,8 @@ jobs:
     name: Security Check (bandit, py${{ matrix.python-version }}, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu-22.04]
-        python-version: ["3.10"]
+        os: [ubuntu-24.04]
+        python-version: ["3.14"]
 
     steps:
       - name: Checkout Github Repository
@@ -124,10 +125,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pdm
-          pdm venv create
+          pdm venv create "$(command -v python)"
 
       - name: Install dependencies
-        run: pdm sync -G dev --venv
+        run: pdm sync -G typecheck --venv
 
       - name: Run bandit-check
         continue-on-error: true
@@ -149,8 +150,8 @@ jobs:
     name: Static Check (pyre, py${{matrix.python-version}}, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu-22.04]
-        python-version: ["3.10"]
+        os: [ubuntu-24.04]
+        python-version: ["3.14"]
 
     steps:
       - name: Checkout Github Repository
@@ -165,10 +166,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pdm
-          pdm venv create
+          pdm venv create "$(command -v python)"
 
       - name: Install dependencies
-        run: pdm sync -G dev --venv
+        run: pdm sync -G typecheck,msgpack --venv
 
       - name: Run pyre-check
         continue-on-error: true

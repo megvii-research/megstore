@@ -12,8 +12,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-22.04]
-        python-version: ["3.10"]
+        os: [ubuntu-24.04]
+        python-version: ["3.14"]
 
     steps:
       - name: Checkout Github Repository
@@ -28,7 +28,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pdm
-          pdm venv create
+          pdm venv create "$(command -v python)"
 
       - name: Install dependencies
         run: pdm sync -G doc
@@ -37,7 +37,7 @@ jobs:
         run: make doc
 
       - name: Deploy gh-pages
-        uses: peaceiris/actions-gh-pages@v3
+        uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./html_doc

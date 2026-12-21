@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "megvii-reng", email = "megvii-reng@googlegroups.com" }
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -16,11 +16,11 @@ classifiers = [
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "megfile",
@@ -38,8 +38,7 @@ msgpack = [
     "msgpack-numpy>=0.4.6",
 ]
 doc = [
-    "Sphinx>=7.3.7; python_version >= '3.10'",
-    "Sphinx; python_version < '3.10'",
+    "Sphinx>=7.3.7",
     "m2r2",
     "sphinx-rtd-theme~=2.0",
     "sphinxcontrib-jquery",
@@ -63,7 +62,7 @@ lint = [
 ]
 typecheck = [
     "msgspec>=0.19.0; python_version >= '3.13'",
-    "pytype",
+    "pytype; python_version < '3.13'",
     "pyre-check~=0.9.22",
     "bandit",
     "bandit-sarif-formatter",
