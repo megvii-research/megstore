@@ -1,9 +1,14 @@
 import struct
+from collections.abc import Callable
 from io import BytesIO
 from unittest.mock import MagicMock
 
+import boto3
 import pytest
+from moto import mock_aws
+from pytest_mock import MockerFixture
 
+from megstore import indexed_jsonline_open, indexed_msgpack_open, indexed_txt_open
 from megstore.indexed.base import (
     INDEX_FILE_FORMAT,
     INDEX_FILE_HEADER_FORMAT,
@@ -15,6 +20,7 @@ from megstore.indexed.base import (
     index_open,
     validate_index,
 )
+from megstore.interface import BaseWriter
 
 INDEX_FILE_RECROD_SIZE = struct.calcsize(INDEX_FILE_FORMAT)
 INDEX_FILE_HEADER_SIZE = struct.calcsize(INDEX_FILE_HEADER_FORMAT)
@@ -80,6 +86,33 @@ class TestBaseIndexedWriter:
         with LegacyIndexedWriter(BytesIO(), "data.idx", buffer_size=2) as writer:
             with pytest.raises(NotImplementedError, match="implement _serialize"):
                 writer.append(1)
+
+
+@pytest.mark.parametrize(
+    "opener", [indexed_jsonline_open, indexed_txt_open, indexed_msgpack_open]
+)
+@mock_aws
+def test_s3_writer_closes_index(
+    opener: Callable[..., BaseWriter[str]], mocker: MockerFixture
+) -> None:
+    """Verify that writing and appending publish the index on context exit.
+
+    :param opener: Factory for the indexed file format.
+    :param mocker: Fixture for routing megfile requests to the mock S3 client.
+    """
+    client = boto3.client("s3", region_name="us-east-1")
+    client.create_bucket(Bucket="bucket")
+    mocker.patch("megfile.s3_path.get_s3_client", return_value=client)
+
+    for count, mode in enumerate(("w", "a"), start=1):
+        with opener("s3://bucket/data", mode) as writer:
+            writer.append(str(count))
+
+        # Check the stored index before a reader can rebuild it.
+        index = client.get_object(Bucket="bucket", Key="data.idx")["Body"].read()
+        size = client.head_object(Bucket="bucket", Key="data")["ContentLength"]
+        assert index[:INDEX_FILE_HEADER_SIZE] == generate_index_header(size)
+        assert len(index) == INDEX_FILE_HEADER_SIZE + count * INDEX_FILE_RECROD_SIZE
 
 
 class TestIndexHandler:

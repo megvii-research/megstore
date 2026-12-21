@@ -237,6 +237,7 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             typecode=INDEX_FILE_FORMAT,
             header=INDEX_FILE_HEADER_FORMAT,
             append_mode=append_mode,
+            close_fileobj_when_close=True,
         )
         if fp_index.tell() == 0:
             self._offsets.write_header(intrusive=True)

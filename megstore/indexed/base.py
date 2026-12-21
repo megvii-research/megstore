@@ -239,6 +239,7 @@ class BaseIndexedWriter(BaseWriter[T], ABC):
         self._offsets = IndexHandlerWriter(
             fp_index,
             append_mode=append_mode,
+            close_fileobj_when_close=True,
             typecode=INDEX_FILE_FORMAT,
             header=INDEX_FILE_HEADER_FORMAT,
         )
