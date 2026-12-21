@@ -161,12 +161,14 @@ def indexed_jsonline_open(
     :param index_build_callback: Callback function for building index
     :param buffer_size: Number of records buffered by a writer before writing to the
         data and index files; ``0`` disables buffering, default is ``0``
-    :raises ValueError: Invalid mode
+    :raises ValueError: Invalid mode or buffer size in write or append mode
     :returns: Returns ``IndexedJsonlineReader`` when mode is ``r``,
         Returns ``IndexedJsonlineWriter`` when mode is ``w`` or ``a``
     """
     if mode not in ("r", "w", "a"):
         raise ValueError("unacceptable mode: %r" % mode)
+    if mode in ("w", "a") and (not isinstance(buffer_size, int) or buffer_size < 0):
+        raise ValueError("buffer_size must not be less than 0")
 
     fp_mode = mode + "b"
     fp_jsonline_file = open_func(path, fp_mode)

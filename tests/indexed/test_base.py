@@ -88,6 +88,24 @@ class TestBaseIndexedWriter:
                 writer.append(1)
 
 
+@pytest.mark.parametrize("opener", [indexed_txt_open, indexed_jsonline_open])
+@pytest.mark.parametrize("mode", ["w", "a"])
+@pytest.mark.parametrize("buffer_size", [-1, None])
+def test_invalid_buffer_size_before_open(
+    opener: Callable[..., BaseWriter[str]], mode: str, buffer_size: int | None
+) -> None:
+    """Reject invalid buffer sizes before opening or truncating a file.
+
+    :param opener: Factory for the indexed file format.
+    :param mode: Write or append mode.
+    :param buffer_size: Invalid buffer size.
+    """
+    open_func = MagicMock()
+    with pytest.raises(ValueError, match="buffer_size"):
+        opener("data", mode, buffer_size=buffer_size, open_func=open_func)
+    open_func.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "opener", [indexed_jsonline_open, indexed_txt_open, indexed_msgpack_open]
 )
