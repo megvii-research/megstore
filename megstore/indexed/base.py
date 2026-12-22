@@ -333,6 +333,13 @@ class BaseIndexedWriter(BaseWriter[T], ABC):
 class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
     DEFAULT_PAGE_SIZE = 16 * 2**10  # 16K
 
+    # Each concrete handler calls init_handler() in its constructor.
+    _page_size: int  # pyre-ignore[13]
+    _typecode: str  # pyre-ignore[13]
+    _struct: Struct  # pyre-ignore[13]
+    _header: Optional[Struct]  # pyre-ignore[13]
+    _content_size: int  # pyre-ignore[13]
+
     def __init__(
         self, file_object: BinaryIO, *, close_fileobj_when_close: bool = False
     ):
@@ -369,8 +376,15 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
         if self._content_size % self._struct.size != 0 or self._content_size < 0:
             raise ValueError("unexpected trailing data: %r" % self.name)
 
-    def write_header(self, size: int = 0, intrusive: bool = False):
-        """Write index file header"""
+    def write_header(self, size: int = 0, intrusive: bool = False) -> None:
+        """Write the index file header.
+
+        :param size: Size of the indexed data in bytes.
+        :param intrusive: Leave the stream positioned after the header.
+        :raises ValueError: If no header format was configured.
+        """
+        if self._header is None:
+            raise ValueError("index header format is not configured")
         prefix_list = [s.encode() for s in INDEX_FILE_HEADER_PREFIX]
         format_list = [s.encode() for s in self._typecode.ljust(4)]
         header_data = self._header.pack(*prefix_list, *format_list, size)
@@ -383,8 +397,14 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
     @classmethod
     def check_index_file_header(
         cls, index_path: str, typecode: str, file_object: BinaryIO
-    ):
-        """Check if index file header is correct"""
+    ) -> bool:
+        """Check whether the index header matches the data file.
+
+        :param index_path: Path to the index file.
+        :param typecode: Expected struct format for index entries.
+        :param file_object: Data stream referenced by the index.
+        :returns: Whether the prefix, typecode and data size match.
+        """
         if not smart_exists(index_path):
             return False
         try:
@@ -395,9 +415,12 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
                 header = header_struct.unpack(header_data)
 
             magic = b"".join(header[:8]).decode(errors="backslashreplace")
-            assert magic[:4] == INDEX_FILE_HEADER_PREFIX
-            assert magic[4:8].strip() == typecode
-            assert header[8] == get_content_size(file_object)
+            if magic[:4] != INDEX_FILE_HEADER_PREFIX:
+                raise ValueError("invalid index prefix")
+            if magic[4:8].strip() != typecode:
+                raise ValueError("index typecode mismatch")
+            if header[8] != get_content_size(file_object):
+                raise ValueError("data size mismatch")
 
             return True
         except Exception:
@@ -408,10 +431,13 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
         return self._file_object.mode
 
     def scan(self) -> Iterator[VT]:
-        if self._header and self._file_object.tell() != self._header.size:
-            self._file_object.seek(self._header.size)
-        elif self._file_object.tell() != 0:
-            self._file_object.seek(0)
+        """Scan the index from its first entry.
+
+        :yields: Index values in file order.
+        """
+        offset = self._header.size if self._header else 0
+        if self._file_object.tell() != offset:
+            self._file_object.seek(offset)
         while True:
             page = self._file_object.read(self._page_size)
             if not page:
@@ -599,16 +625,12 @@ class IndexHandlerWriter(BaseWriter[VT], BaseIndexHandler[VT]):
 
         :param values: Index values to append
         """
-        data = b"".join(
-            # pyre-ignore[16]
-            self._struct.pack(value)
-            for value in values
-        )
+        data = b"".join(self._struct.pack(value) for value in values)
         if not data:
             return
 
-        file_size = self._content_size  # pyre-ignore[16]
-        if self._header:  # pyre-ignore[16]
+        file_size = self._content_size
+        if self._header:
             file_size += self._header.size
         if self._file_object.tell() != file_size:
             self._file_object.seek(file_size)

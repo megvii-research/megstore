@@ -347,6 +347,12 @@ class TestIndexHandler:
         assert handler.get(1) == 200
         handler.close()
 
+    def test_write_header_without_format(self) -> None:
+        """Reject a header write on a headerless index."""
+        with IndexHandler(BytesIO()) as handler:
+            with pytest.raises(ValueError, match="header format"):
+                handler.write_header()
+
     def test_index_handler_write_header_intrusive(self):
         """Test IndexHandler write_header with intrusive=True"""
         file_obj = BytesIO()
@@ -546,6 +552,15 @@ class TestBaseIndexHandler:
         )
         assert result is True
 
+    def test_wrong_index_typecode(self, tmp_path: Path) -> None:
+        """Reject an index built for a different typecode.
+
+        :param tmp_path: Temporary directory for the index file.
+        """
+        path = tmp_path / "test.idx"
+        path.write_bytes(generate_index_header())
+        assert not BaseIndexHandler.check_index_file_header(str(path), "I", BytesIO())
+
     def test_index_handler_invalid_content_size(self):
         """Test IndexHandler with invalid content size"""
         # Create file with invalid size (not multiple of struct size)
@@ -572,8 +587,8 @@ class TestBaseIndexHandler:
         handler.close()
         assert not file_obj.closed
 
-    def test_index_handler_scan_with_header(self):
-        """Test IndexHandler scan with header"""
+    def test_index_handler_scan_with_header(self) -> None:
+        """Skip the header even when the stream is already at the first entry."""
         file_obj = BytesIO()
         handler = IndexHandler(
             file_obj,
@@ -581,6 +596,7 @@ class TestBaseIndexHandler:
             header=INDEX_FILE_HEADER_FORMAT,
         )
         handler.write_header(size=0, intrusive=True)
+        assert list(handler.scan()) == []
         handler.append(100)
         handler.append(200)
 
