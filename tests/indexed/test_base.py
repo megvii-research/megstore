@@ -1,9 +1,15 @@
 import struct
+from collections.abc import Callable
 from io import BytesIO
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
+import boto3
 import pytest
+from moto import mock_aws
+from pytest_mock import MockerFixture
 
+from megstore import indexed_jsonline_open, indexed_msgpack_open, indexed_txt_open
 from megstore.indexed.base import (
     INDEX_FILE_FORMAT,
     INDEX_FILE_HEADER_FORMAT,
@@ -15,6 +21,7 @@ from megstore.indexed.base import (
     index_open,
     validate_index,
 )
+from megstore.interface import BaseWriter
 
 INDEX_FILE_RECROD_SIZE = struct.calcsize(INDEX_FILE_FORMAT)
 INDEX_FILE_HEADER_SIZE = struct.calcsize(INDEX_FILE_HEADER_FORMAT)
@@ -80,6 +87,85 @@ class TestBaseIndexedWriter:
         with LegacyIndexedWriter(BytesIO(), "data.idx", buffer_size=2) as writer:
             with pytest.raises(NotImplementedError, match="implement _serialize"):
                 writer.append(1)
+
+
+@pytest.mark.parametrize("opener", [indexed_txt_open, indexed_jsonline_open])
+@pytest.mark.parametrize("mode", ["w", "a"])
+@pytest.mark.parametrize("buffer_size", [-1, None])
+def test_invalid_buffer_size_before_open(
+    opener: Callable[..., BaseWriter[str]], mode: str, buffer_size: int | None
+) -> None:
+    """Reject invalid buffer sizes before opening or truncating a file.
+
+    :param opener: Factory for the indexed file format.
+    :param mode: Write or append mode.
+    :param buffer_size: Invalid buffer size.
+    """
+    open_func = MagicMock()
+    with pytest.raises(ValueError, match="buffer_size"):
+        opener("data", mode, buffer_size=buffer_size, open_func=open_func)
+    open_func.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "opener", [indexed_jsonline_open, indexed_txt_open, indexed_msgpack_open]
+)
+@pytest.mark.parametrize("mode", ["w", "a"])
+@pytest.mark.parametrize("buffer_size", [2, 3])
+def test_index_failure_does_not_repeat_batch(
+    tmp_path: Path, opener: Callable[..., BaseWriter[str]], mode: str, buffer_size: int
+) -> None:
+    """Write the batch only once even if the index write fails.
+
+    :param tmp_path: Temporary directory for data and index files.
+    :param opener: Factory for the indexed file format.
+    :param mode: Write or append mode.
+    :param buffer_size: Flush on the second append or during explicit commit.
+    """
+    path = str(tmp_path / "data")
+    with opener(path, "w") as writer:
+        writer.append("first")
+
+    with patch.object(
+        IndexHandlerWriter, "extend", side_effect=OSError("index failed")
+    ) as extend:
+        with pytest.raises(OSError, match="index failed"):
+            with opener(path, mode, buffer_size=buffer_size) as writer:
+                writer.extend(["a", "b"])
+                writer.commit()
+        extend.assert_called_once()
+
+    expected = tmp_path / "expected"
+    with opener(str(expected), "w") as writer:
+        writer.extend(["first", "a", "b"] if mode == "a" else ["a", "b"])
+    assert Path(path).read_bytes() == expected.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "opener", [indexed_jsonline_open, indexed_txt_open, indexed_msgpack_open]
+)
+@mock_aws
+def test_s3_writer_closes_index(
+    opener: Callable[..., BaseWriter[str]], mocker: MockerFixture
+) -> None:
+    """Verify that writing and appending publish the index on context exit.
+
+    :param opener: Factory for the indexed file format.
+    :param mocker: Fixture for routing megfile requests to the mock S3 client.
+    """
+    client = boto3.client("s3", region_name="us-east-1")
+    client.create_bucket(Bucket="bucket")
+    mocker.patch("megfile.s3_path.get_s3_client", return_value=client)
+
+    for count, mode in enumerate(("w", "a"), start=1):
+        with opener("s3://bucket/data", mode) as writer:
+            writer.append(str(count))
+
+        # Check the stored index before a reader can rebuild it.
+        index = client.get_object(Bucket="bucket", Key="data.idx")["Body"].read()
+        size = client.head_object(Bucket="bucket", Key="data")["ContentLength"]
+        assert index[:INDEX_FILE_HEADER_SIZE] == generate_index_header(size)
+        assert len(index) == INDEX_FILE_HEADER_SIZE + count * INDEX_FILE_RECROD_SIZE
 
 
 class TestIndexHandler:

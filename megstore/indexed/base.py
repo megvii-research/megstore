@@ -116,6 +116,7 @@ class BaseIndexedReader(BaseReader[T], ABC):
                 fp_index,
                 typecode=INDEX_FILE_FORMAT,
                 header=INDEX_FILE_HEADER_FORMAT,
+                close_fileobj_when_close=True,
             )
             self._last_offset = None
         except (OSError, S3PermissionError):
@@ -239,6 +240,7 @@ class BaseIndexedWriter(BaseWriter[T], ABC):
         self._offsets = IndexHandlerWriter(
             fp_index,
             append_mode=append_mode,
+            close_fileobj_when_close=True,
             typecode=INDEX_FILE_FORMAT,
             header=INDEX_FILE_HEADER_FORMAT,
         )
@@ -287,8 +289,8 @@ class BaseIndexedWriter(BaseWriter[T], ABC):
             offsets.append(offset)
             offset += len(value_bytes)
         self._file_object.write(b"".join(self._buffer))
-        self._offsets.extend(offsets)
         self._buffer.clear()
+        self._offsets.extend(offsets)
 
     def _serialize(self, value: T) -> bytes:
         """Serialize a record to bytes.
