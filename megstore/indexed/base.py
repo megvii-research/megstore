@@ -449,7 +449,7 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
         index = validate_index(self, index)
         offset = index * self._struct.size
         if self._header:
-            offset += self._header.size
+            offset += self._header.size  # pytype: disable=attribute-error
         if self._file_object.tell() != offset:
             self._file_object.seek(offset)
         data = self._file_object.read(self._struct.size)
@@ -462,7 +462,7 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
         if step == 1:
             offset = start * self._struct.size
             if self._header:
-                offset += self._header.size
+                offset += self._header.size  # pytype: disable=attribute-error
             remain = (stop - start) * self._struct.size
             file_object = shadow_copy(self._file_object)
             if file_object.tell() != offset:
@@ -492,7 +492,7 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
         index = validate_index(self, index)
         offset = index * self._struct.size
         if self._header:
-            offset += self._header.size
+            offset += self._header.size  # pytype: disable=attribute-error
         if self._file_object.tell() != offset:
             self._file_object.seek(offset)
         data = self._struct.pack(value)
@@ -525,7 +525,7 @@ class BaseIndexHandler(Appendable[VT], SliceAccessible[VT], Countable, Handler):
         """
         file_size = self._content_size
         if self._header:
-            file_size += self._header.size
+            file_size += self._header.size  # pytype: disable=attribute-error
         if self._file_object.tell() != file_size:
             self._file_object.seek(file_size)
         data = self._struct.pack(value)
