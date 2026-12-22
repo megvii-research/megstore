@@ -13,20 +13,26 @@ action_map = {
 }
 
 
-with open("CHANGELOG.md", "r") as f:
-    for i, line in enumerate(f):
-        line = line.strip("\n")
-        if line == "":
-            break
+with open("CHANGELOG.md", encoding="utf-8") as f:
+    in_release = False
+    has_content = False
+    category = None
+    for line in f:
+        line = line.rstrip("\n")
         if line.startswith("## "):
+            if in_release:
+                break
+            in_release = True
+            continue
+        if not in_release or not line.strip():
             continue
         if line.startswith("- "):
-            action_key = line[2:].strip().strip("*")
-            action_desc = action_map.get(action_key, action_key)
-            if i > 2:
-                print()
-            print(f"## {line[2:].replace(action_key, action_desc)}")
-        elif line.startswith("    "):
-            print(line[4:])
-        else:
-            raise ValueError(f"Unrecognized line format: {line}")
+            category = action_map.get(line[2:].strip().strip("*").lower())
+            if category:
+                if has_content:
+                    print()
+                line = f"## {category}"
+        elif category:
+            line = line.removeprefix("    ")
+        print(line)
+        has_content = True
