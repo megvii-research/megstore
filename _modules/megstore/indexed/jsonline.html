@@ -46,8 +46,9 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../readme.html">Getting Started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../megstore.html">API Reference</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../indexed.html">About Indexed Module</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../changelog.html">0.0.2 - 2026.08.25</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../changelog.html#id2">0.0.1 - 2025.11.25</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../changelog.html">1.0.0 - 2026.12.22</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../changelog.html#id2">0.0.2 - 2026.08.25</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../changelog.html#id3">0.0.1 - 2025.11.25</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://github.com/megvii-research/megstore">Github</a></li>
 </ul>
 
@@ -247,12 +248,14 @@
 <span class="sd">    :param index_build_callback: Callback function for building index</span>
 <span class="sd">    :param buffer_size: Number of records buffered by a writer before writing to the</span>
 <span class="sd">        data and index files; ``0`` disables buffering, default is ``0``</span>
-<span class="sd">    :raises ValueError: Invalid mode</span>
+<span class="sd">    :raises ValueError: Invalid mode or buffer size in write or append mode</span>
 <span class="sd">    :returns: Returns ``IndexedJsonlineReader`` when mode is ``r``,</span>
 <span class="sd">        Returns ``IndexedJsonlineWriter`` when mode is ``w`` or ``a``</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">mode</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;r&quot;</span><span class="p">,</span> <span class="s2">&quot;w&quot;</span><span class="p">,</span> <span class="s2">&quot;a&quot;</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;unacceptable mode: </span><span class="si">%r</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="n">mode</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">mode</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;w&quot;</span><span class="p">,</span> <span class="s2">&quot;a&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">buffer_size</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">or</span> <span class="n">buffer_size</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;buffer_size must not be less than 0&quot;</span><span class="p">)</span>
 
     <span class="n">fp_mode</span> <span class="o">=</span> <span class="n">mode</span> <span class="o">+</span> <span class="s2">&quot;b&quot;</span>
     <span class="n">fp_jsonline_file</span> <span class="o">=</span> <span class="n">open_func</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">fp_mode</span><span class="p">)</span>

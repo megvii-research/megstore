@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>0.0.2 - 2026.08.25 &mdash; megstore  documentation</title>
+  <title>1.0.0 - 2026.12.22 &mdash; megstore  documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
 
@@ -48,8 +48,9 @@
 <li class="toctree-l1"><a class="reference internal" href="readme.html">Getting Started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="megstore.html">API Reference</a></li>
 <li class="toctree-l1"><a class="reference internal" href="indexed.html">About Indexed Module</a></li>
-<li class="toctree-l1 current"><a class="current reference internal" href="#">0.0.2 - 2026.08.25</a></li>
-<li class="toctree-l1"><a class="reference internal" href="#id2">0.0.1 - 2025.11.25</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">1.0.0 - 2026.12.22</a></li>
+<li class="toctree-l1"><a class="reference internal" href="#id2">0.0.2 - 2026.08.25</a></li>
+<li class="toctree-l1"><a class="reference internal" href="#id3">0.0.1 - 2025.11.25</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://github.com/megvii-research/megstore">Github</a></li>
 </ul>
 
@@ -67,7 +68,7 @@
           <div role="navigation" aria-label="Page navigation">
   <ul class="wy-breadcrumbs">
       <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
-      <li class="breadcrumb-item active">0.0.2 - 2026.08.25</li>
+      <li class="breadcrumb-item active">1.0.0 - 2026.12.22</li>
       <li class="wy-breadcrumbs-aside">
             <a href="_sources/changelog.rst.txt" rel="nofollow"> View page source</a>
       </li>
@@ -78,7 +79,37 @@
            <div itemprop="articleBody">
              
   <section id="id1">
-<h1>0.0.2 - 2026.08.25<a class="headerlink" href="#id1" title="Link to this heading"></a></h1>
+<h1>1.0.0 - 2026.12.22<a class="headerlink" href="#id1" title="Link to this heading"></a></h1>
+<ul class="simple">
+<li><p><strong>breaking change</strong></p>
+<ul>
+<li><p>Raised the minimum supported Python version from 3.10 to 3.11.</p></li>
+</ul>
+</li>
+<li><p>feat</p>
+<ul>
+<li><p>Added support for Python 3.15.</p></li>
+</ul>
+</li>
+<li><p>fix</p>
+<ul>
+<li><p>Prevented data loss by validating <code class="docutils literal notranslate"><span class="pre">buffer_size</span></code> before opening text and JSON Lines files for writing or appending.</p></li>
+<li><p>Prevented buffered writers from writing the same batch twice after an index update failed.</p></li>
+<li><p>Fixed missing index uploads to S3 by closing index files when indexed writers close.</p></li>
+<li><p>Fixed MessagePack appends in <code class="docutils literal notranslate"><span class="pre">a</span></code> and <code class="docutils literal notranslate"><span class="pre">a+</span></code> modes.</p>
+<ul>
+<li><p>Rejected nonempty files without a valid <code class="docutils literal notranslate"><span class="pre">array32</span></code> header before modifying data or indexes.</p></li>
+<li><p>Rebuilt missing or stale indexes before appending and updated the indexed file size on commit.</p></li>
+<li><p>Prevented duplicate headers when appending to an empty array.</p></li>
+</ul>
+</li>
+<li><p>Fixed release note generation to include only the latest changelog section and preserve nested lists.</p></li>
+</ul>
+</li>
+</ul>
+</section>
+<section id="id2">
+<h1>0.0.2 - 2026.08.25<a class="headerlink" href="#id2" title="Link to this heading"></a></h1>
 <ul class="simple">
 <li><p>feat</p>
 <ul>
@@ -92,8 +123,8 @@
 </li>
 </ul>
 </section>
-<section id="id2">
-<h1>0.0.1 - 2025.11.25<a class="headerlink" href="#id2" title="Link to this heading"></a></h1>
+<section id="id3">
+<h1>0.0.1 - 2025.11.25<a class="headerlink" href="#id3" title="Link to this heading"></a></h1>
 <ul class="simple">
 <li><p>First release of <code class="docutils literal notranslate"><span class="pre">megstore</span></code></p></li>
 </ul>

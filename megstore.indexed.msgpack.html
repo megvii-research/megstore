@@ -62,8 +62,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="indexed.html">About Indexed Module</a></li>
-<li class="toctree-l1"><a class="reference internal" href="changelog.html">0.0.2 - 2026.08.25</a></li>
-<li class="toctree-l1"><a class="reference internal" href="changelog.html#id2">0.0.1 - 2025.11.25</a></li>
+<li class="toctree-l1"><a class="reference internal" href="changelog.html">1.0.0 - 2026.12.22</a></li>
+<li class="toctree-l1"><a class="reference internal" href="changelog.html#id2">0.0.2 - 2026.08.25</a></li>
+<li class="toctree-l1"><a class="reference internal" href="changelog.html#id3">0.0.1 - 2025.11.25</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://github.com/megvii-research/megstore">Github</a></li>
 </ul>
 
@@ -218,7 +219,8 @@ receives each item as parameter</p></li>
 if it’s an s3 address,
 can use <code class="docutils literal notranslate"><span class="pre">megstore.utils.smart_limited_seekable_open</span></code> to open</p></li>
 <li><p><strong>fp_index_path</strong> – msgpack index stream path</p></li>
-<li><p><strong>append_mode</strong> – Whether to append to an existing stream</p></li>
+<li><p><strong>append_mode</strong> – Whether to append to an existing stream, rebuilding
+a missing or stale index before appending</p></li>
 <li><p><strong>close_fileobj_when_close</strong> – When <code class="docutils literal notranslate"><span class="pre">True</span></code>, will close the stream on exit;
 when <code class="docutils literal notranslate"><span class="pre">False</span></code>, will not close the stream</p></li>
 <li><p><strong>buffer_size</strong> – Number of records to buffer before writing them to the
@@ -226,7 +228,8 @@ data and index streams; <code class="docutils literal notranslate"><span class="
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">buffer_size</span></code> is less than <code class="docutils literal notranslate"><span class="pre">0</span></code></p>
+<dd class="field-even"><p><strong>ValueError</strong> – If the buffer size is invalid or an existing stream
+does not start with an array32 header</p>
 </dd>
 </dl>
 </dd></dl>
@@ -327,7 +330,8 @@ read and read-write modes</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>ValueError</strong> – Invalid mode</p>
+<dd class="field-even"><p><strong>ValueError</strong> – Invalid mode, buffer size, or appending to a nonempty
+file without an array32 header</p>
 </dd>
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
 <dd class="field-odd"><p>Returns <code class="docutils literal notranslate"><span class="pre">megstore.IndexedMsgpackReader</span></code> when mode is <code class="docutils literal notranslate"><span class="pre">r</span></code>,
