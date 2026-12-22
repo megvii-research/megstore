@@ -322,9 +322,9 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             self._offsets.append(offset)
         else:
             self._buffer.append(value_bytes)
-            if len(self._buffer) >= self._buffer_size:
-                self._flush_buffer()
         self._count += 1
+        if self._buffer_size and len(self._buffer) >= self._buffer_size:
+            self._flush_buffer()
 
     def _flush_buffer(self) -> None:
         """Write all buffered records and their offsets."""
@@ -337,8 +337,8 @@ class IndexedMsgpackWriter(BaseWriter[T], Countable):  # pytype: disable=not-ind
             offsets.append(offset)
             offset += len(value_bytes)
         self._file_object.write(b"".join(self._buffer))
-        self._offsets.extend(offsets)
         self._buffer.clear()
+        self._offsets.extend(offsets)
 
     def commit(self) -> None:
         """Write already added values to msgpack stream"""

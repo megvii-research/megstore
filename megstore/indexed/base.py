@@ -289,8 +289,8 @@ class BaseIndexedWriter(BaseWriter[T], ABC):
             offsets.append(offset)
             offset += len(value_bytes)
         self._file_object.write(b"".join(self._buffer))
-        self._offsets.extend(offsets)
         self._buffer.clear()
+        self._offsets.extend(offsets)
 
     def _serialize(self, value: T) -> bytes:
         """Serialize a record to bytes.

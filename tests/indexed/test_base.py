@@ -1,7 +1,8 @@
 import struct
 from collections.abc import Callable
 from io import BytesIO
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import boto3
 import pytest
@@ -104,6 +105,40 @@ def test_invalid_buffer_size_before_open(
     with pytest.raises(ValueError, match="buffer_size"):
         opener("data", mode, buffer_size=buffer_size, open_func=open_func)
     open_func.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "opener", [indexed_jsonline_open, indexed_txt_open, indexed_msgpack_open]
+)
+@pytest.mark.parametrize("mode", ["w", "a"])
+@pytest.mark.parametrize("buffer_size", [2, 3])
+def test_index_failure_does_not_repeat_batch(
+    tmp_path: Path, opener: Callable[..., BaseWriter[str]], mode: str, buffer_size: int
+) -> None:
+    """Write the batch only once even if the index write fails.
+
+    :param tmp_path: Temporary directory for data and index files.
+    :param opener: Factory for the indexed file format.
+    :param mode: Write or append mode.
+    :param buffer_size: Flush on the second append or during explicit commit.
+    """
+    path = str(tmp_path / "data")
+    with opener(path, "w") as writer:
+        writer.append("first")
+
+    with patch.object(
+        IndexHandlerWriter, "extend", side_effect=OSError("index failed")
+    ) as extend:
+        with pytest.raises(OSError, match="index failed"):
+            with opener(path, mode, buffer_size=buffer_size) as writer:
+                writer.extend(["a", "b"])
+                writer.commit()
+        extend.assert_called_once()
+
+    expected = tmp_path / "expected"
+    with opener(str(expected), "w") as writer:
+        writer.extend(["first", "a", "b"] if mode == "a" else ["a", "b"])
+    assert Path(path).read_bytes() == expected.read_bytes()
 
 
 @pytest.mark.parametrize(
